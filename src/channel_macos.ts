@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import path from "node:path";
 import * as core from "@actions/core";
 import * as tc from "@actions/tool-cache";
@@ -6,6 +7,9 @@ import { LastKnownGoodVersionResolver } from "./chrome_for_testing";
 import type { DownloadResult, Installer, InstallResult } from "./installer";
 import type { Platform } from "./platform";
 import { isReleaseChannelName } from "./version";
+
+const chromeBin =
+  "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing";
 
 export class MacOSChannelInstaller implements Installer {
   private readonly versionResolver: LastKnownGoodVersionResolver;
@@ -28,8 +32,9 @@ export class MacOSChannelInstaller implements Installer {
       throw new Error(`Unexpected version: ${version}`);
     }
     const root = await cache.find("chrome", version);
-    if (root) {
-      return { root, bin: "Contents/MacOS/Google Chrome for Testing" };
+    // Older channel cache entries contain only the contents of the bundle.
+    if (root && existsSync(path.join(root, chromeBin))) {
+      return { root, bin: chromeBin };
     }
   }
 
@@ -64,13 +69,12 @@ export class MacOSChannelInstaller implements Installer {
     const extAppRoot = path.join(
       extPath,
       `chrome-${this.versionResolver.platformString}`,
-      "Google Chrome for Testing.app",
     );
 
     const root = await cache.cacheDir(extAppRoot, "chrome", version);
     core.info(`Successfully Installed chrome to ${root}`);
 
-    return { root, bin: "Contents/MacOS/Google Chrome for Testing" };
+    return { root, bin: chromeBin };
   }
 
   async checkInstalledDriver(

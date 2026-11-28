@@ -1,3 +1,6 @@
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import * as tc from "@actions/tool-cache";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import * as cache from "../src/cache";
@@ -30,16 +33,27 @@ describe("MacOSChannelInstaller", () => {
       expect(result).toBeUndefined();
     });
 
-    test("return install result if installed", async () => {
-      cacheFindSpy.mockResolvedValue("/path/to/Chromium.app");
+    test.each([true, false])(
+      "reuse only a bundled cache entry (%s)",
+      async (bundled) => {
+        const root = await mkdtemp(path.join(os.tmpdir(), "setup-chrome-"));
+        try {
+          const bin = bundled
+            ? "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"
+            : "Contents/MacOS/Google Chrome for Testing";
+          const executable = path.join(root, bin);
+          await mkdir(path.dirname(executable), { recursive: true });
+          await writeFile(executable, "", { mode: 0o755 });
+          cacheFindSpy.mockResolvedValue(root);
 
-      const result = await installer.checkInstalledBrowser("stable");
-
-      expect(result).toEqual({
-        root: "/path/to/Chromium.app",
-        bin: "Contents/MacOS/Google Chrome for Testing",
-      });
-    });
+          expect(await installer.checkInstalledBrowser("stable")).toEqual(
+            bundled ? { root, bin } : undefined,
+          );
+        } finally {
+          await rm(root, { recursive: true, force: true });
+        }
+      },
+    );
   });
 
   describe("downloadBrowser", () => {
@@ -67,7 +81,7 @@ describe("MacOSChannelInstaller", () => {
 
     test("install stable version", async () => {
       tcExtractZipSpy.mockResolvedValue("/path/to/archive");
-      cacheCacheDirSpy.mockResolvedValue("/path/to/Chromium for Testing.app");
+      cacheCacheDirSpy.mockResolvedValue("/path/to/cache");
 
       const result = await installer.installBrowser(
         "stable",
@@ -75,11 +89,11 @@ describe("MacOSChannelInstaller", () => {
       );
 
       expect(result).toEqual({
-        root: "/path/to/Chromium for Testing.app",
-        bin: "Contents/MacOS/Google Chrome for Testing",
+        root: "/path/to/cache",
+        bin: "Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
       });
       expect(cacheCacheDirSpy).toHaveBeenCalledWith(
-        "/path/to/archive/chrome-mac-x64/Google Chrome for Testing.app",
+        path.join("/path/to/archive", "chrome-mac-x64"),
         "chrome",
         "stable",
       );
